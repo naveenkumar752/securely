@@ -26,79 +26,71 @@ export const generatePassword = (
     symbols: options.customSymbols || '!@#$%^&*()_+~`|}{[]:;?><,./-=',
   };
 
-  const ambiguous = /[0OI1l|]/g;
-  const filterAmbiguous = (str: string) => options.avoidAmbiguous ? str.replace(ambiguous, '') : str;
+  const ambiguousPool = '0OI1l|';
+  const filterAmbiguous = (str: string) => {
+    if (!options.avoidAmbiguous) return str;
+    return str.split('').filter(char => !ambiguousPool.includes(char)).join('');
+  };
 
-  const setsToUse: string[] = [];
+  let pool = '';
   const requiredChars: string[] = [];
-  
+
   if (isPin) {
-    const set = charSets.numbers;
-    setsToUse.push(set);
-    requiredChars.push(set.charAt(Math.floor(Math.random() * set.length)));
+    pool = charSets.numbers;
+    // For PIN, we just need a random digit from the pool
+    requiredChars.push(pool.charAt(Math.floor(Math.random() * pool.length)));
   } else {
+    // 1. Build the pool and take one required character from each active set
     if (options.uppercase) {
       const set = filterAmbiguous(charSets.uppercase);
       if (set) {
-        setsToUse.push(set);
+        pool += set;
         requiredChars.push(set.charAt(Math.floor(Math.random() * set.length)));
       }
     }
     if (options.lowercase) {
       const set = filterAmbiguous(charSets.lowercase);
       if (set) {
-        setsToUse.push(set);
+        pool += set;
         requiredChars.push(set.charAt(Math.floor(Math.random() * set.length)));
       }
     }
     if (options.numbers) {
       const set = filterAmbiguous(charSets.numbers);
       if (set) {
-        setsToUse.push(set);
+        pool += set;
         requiredChars.push(set.charAt(Math.floor(Math.random() * set.length)));
       }
     }
     if (options.symbols) {
       const set = filterAmbiguous(charSets.symbols);
-      if (set.length > 0) {
-        setsToUse.push(set);
-        if (options.customSymbols) {
-          // Guarantee EVERY single character in customSymbols
-          for (const char of options.customSymbols) {
-            requiredChars.push(char);
-          }
-        } else {
-          requiredChars.push(set.charAt(Math.floor(Math.random() * set.length)));
-        }
+      if (set) {
+        pool += set;
+        requiredChars.push(set.charAt(Math.floor(Math.random() * set.length)));
       }
     }
   }
 
-  if (setsToUse.length === 0 || length <= 0) return '';
+  if (pool.length === 0 || length <= 0) return '';
 
-  // Limit required chars to the requested length
-  let password = requiredChars.slice(0, length);
-  
+  // 2. Start with required chars (up to length)
+  const result: string[] = requiredChars.slice(0, length);
+
+  // 3. Fill the rest with random chars from the pool
   const randomValues = new Uint32Array(length);
   window.crypto.getRandomValues(randomValues);
 
-  // 2. Fill the rest of the length using set-parity selection
-  for (let i = password.length; i < length; i++) {
-    const randomSetIndex = randomValues[i] % setsToUse.length;
-    const selectedSet = setsToUse[randomSetIndex];
-    if (selectedSet.length > 0) {
-      const charIndex = (randomValues[i] >> 8) % selectedSet.length;
-      password.push(selectedSet.charAt(charIndex));
-    }
+  for (let i = result.length; i < length; i++) {
+    result.push(pool.charAt(randomValues[i] % pool.length));
   }
 
-  // 3. Shuffle the result
-  for (let i = password.length - 1; i > 0; i--) {
+  // 4. Shuffle the result
+  for (let i = result.length - 1; i > 0; i--) {
     const j = randomValues[i] % (i + 1);
-    [password[i], password[j]] = [password[j], password[i]];
+    [result[i], result[j]] = [result[j], result[i]];
   }
 
-  return password.join('');
+  return result.join('');
 };
 
 export const generatePassphrase = (count: number, separator: string = '-') => {
@@ -115,7 +107,9 @@ export const generatePassphrase = (count: number, separator: string = '-') => {
 
 export const calculateEntropy = (text: string, charsetSize: number) => {
   if (!text || charsetSize <= 0) return 0;
-  return Math.log2(Math.pow(charsetSize, text.length));
+  // Use Math.log2 of power: log2(charsetSize^length) = length * log2(charsetSize)
+  // This avoids Infinity issues with huge lengths
+  return text.length * Math.log2(charsetSize);
 };
 
 export const getCharsetSize = (text: string) => {
@@ -123,12 +117,11 @@ export const getCharsetSize = (text: string) => {
   if (/[a-z]/.test(text)) size += 26;
   if (/[A-Z]/.test(text)) size += 26;
   if (/[0-9]/.test(text)) size += 10;
-  if (/[^a-zA-Z0-9]/.test(text)) size += 32; // Approx symbols
+  if (/[^a-zA-Z0-9]/.test(text)) size += 32;
   return size || 1;
 };
 
 export const getPasswordStrength = (password: string) => {
-// ... existing logic but optimized for bit entropy if needed ...
   if (!password) return 0;
   let strength = 0;
   if (password.length >= 8) strength += 1;
